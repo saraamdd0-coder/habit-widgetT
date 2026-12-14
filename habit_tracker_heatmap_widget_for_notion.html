@@ -1,0 +1,988 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Habit Tracker Heatmap Widget — Notion</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <style>
+    * {
+      font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+      box-sizing: border-box;
+    }
+
+    body {
+      margin: 0;
+      padding: 0;
+      transition: background-color 0.25s ease, color 0.25s ease;
+    }
+
+    /* Smooth heatmap cell transitions */
+    .heat-cell {
+      transition: transform 0.12s cubic-bezier(0.22, 1, 0.36, 1), background-color 0.18s ease, box-shadow 0.18s ease;
+      cursor: pointer;
+      user-select: none;
+      -webkit-tap-highlight-color: transparent;
+    }
+
+    .heat-cell:hover {
+      transform: scale(1.18);
+      z-index: 10;
+    }
+
+    .heat-cell:active {
+      transform: scale(0.92);
+    }
+
+    /* Custom subtle scrollbar for mobile horizontal overflow if many weeks */
+    .no-scrollbar::-webkit-scrollbar {
+      display: none;
+    }
+    .no-scrollbar {
+      -ms-overflow-style: none;
+      scrollbar-width: none;
+    }
+
+    /* Custom color input styling */
+    input[type="color"] {
+      -webkit-appearance: none;
+      border: none;
+      padding: 0;
+      background: none;
+    }
+    input[type="color"]::-webkit-color-swatch-wrapper {
+      padding: 0;
+    }
+    input[type="color"]::-webkit-color-swatch {
+      border: none;
+      border-radius: 6px;
+    }
+  </style>
+</head>
+<body class="min-h-screen flex items-center justify-center p-3 sm:p-5 bg-[#191919] text-white">
+
+  <!-- Main Widget Container -->
+  <div id="widget-card" class="relative w-full max-w-[440px] rounded-[16px] p-5 sm:p-6 border transition-all duration-200 shadow-lg"
+       style="background-color: #191919; border-color: #2A2A2A;">
+
+    <!-- Header: Title + Habit Tabs -->
+    <div class="flex items-center justify-between gap-2 mb-5">
+      <div class="flex items-center gap-3 sm:gap-4 overflow-x-auto no-scrollbar py-0.5">
+        <h1 id="widget-title" class="text-[15px] sm:text-[16px] font-semibold tracking-tight shrink-0">
+          Habits
+        </h1>
+
+        <!-- Dynamic Habit Tabs -->
+        <div id="habit-tabs" class="flex items-center gap-1.5 sm:gap-2">
+          <!-- Rendered via JS -->
+        </div>
+      </div>
+
+      <!-- Subtle Quick Color Dot (always accessible, super discreet) -->
+      <button id="quick-color-btn"
+              title="Customize color & settings"
+              aria-label="Customize widget"
+              class="shrink-0 w-6 h-6 rounded-full flex items-center justify-center opacity-70 hover:opacity-100 transition-opacity focus:outline-none">
+        <span id="quick-color-dot" class="w-3.5 h-3.5 rounded-full border border-white/20 shadow-sm transition-transform hover:scale-110"></span>
+      </button>
+    </div>
+
+    <!-- Heatmap Grid Area -->
+    <div class="w-full overflow-x-auto no-scrollbar">
+      <div class="inline-block min-w-full">
+        <!-- Month Labels Row -->
+        <div class="flex items-center mb-1.5">
+          <!-- Spacer matching day labels width -->
+          <div class="w-9 sm:w-10 shrink-0"></div>
+          <div id="month-labels" class="relative flex-1 h-4 text-[11px] sm:text-[12px] font-medium select-none">
+            <!-- Month labels positioned dynamically above columns -->
+          </div>
+        </div>
+
+        <!-- Grid Body: Day Labels + Columns of Squares -->
+        <div class="flex items-stretch">
+          <!-- Day Labels Column (Mon, Wed, Fri aligned with rows 0, 2, 4) -->
+          <div id="day-labels" class="w-9 sm:w-10 shrink-0 flex flex-col justify-between text-[11px] sm:text-[12px] font-medium select-none pr-2 py-[1px]">
+            <span class="leading-none h-[15px] flex items-center" data-day="0">Mon</span>
+            <span class="leading-none h-[15px] flex items-center opacity-0 pointer-events-none">Tue</span>
+            <span class="leading-none h-[15px] flex items-center" data-day="2">Wed</span>
+            <span class="leading-none h-[15px] flex items-center opacity-0 pointer-events-none">Thu</span>
+            <span class="leading-none h-[15px] flex items-center" data-day="4">Fri</span>
+            <span class="leading-none h-[15px] flex items-center opacity-0 pointer-events-none">Sat</span>
+            <span class="leading-none h-[15px] flex items-center opacity-0 pointer-events-none">Sun</span>
+          </div>
+
+          <!-- Heatmap Squares Container -->
+          <div id="heatmap-grid" class="flex-1 flex justify-between gap-[4px]">
+            <!-- Columns rendered via JS -->
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Footer: Stats on Left + Subtle Customize Trigger on Right -->
+    <div class="flex items-center justify-between mt-5 pt-0.5 text-[12px] sm:text-[13px]">
+      <div class="flex items-center gap-3.5 sm:gap-4">
+        <div>
+          <span id="stat-total" class="font-semibold">0</span>
+          <span id="label-days" class="ml-1 opacity-60">days</span>
+        </div>
+        <div>
+          <span id="stat-streak" class="font-semibold">0</span>
+          <span id="label-streak" class="ml-1 opacity-60">current streak</span>
+        </div>
+      </div>
+
+      <button id="customize-trigger"
+              class="flex items-center gap-1 text-[11px] sm:text-[12px] opacity-45 hover:opacity-90 transition-opacity focus:outline-none py-1 px-1.5 rounded-md">
+        <span id="label-customize">Customize</span>
+        <svg xmlns="http://www.w3.org/2000/svg" class="w-3 h-3" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <circle cx="13.5" cy="6.5" r=".5" fill="currentColor"></circle>
+          <circle cx="17.5" cy="10.5" r=".5" fill="currentColor"></circle>
+          <circle cx="8.5" cy="7.5" r=".5" fill="currentColor"></circle>
+          <circle cx="6.5" cy="12.5" r=".5" fill="currentColor"></circle>
+          <path d="M12 2C6.5 2 2 6.5 2 12s4.5 10 10 10c.926 0 1.648-.746 1.648-1.688 0-.437-.18-.835-.437-1.125-.29-.289-.438-.652-.438-1.125a1.64 1.64 0 0 1 1.668-1.668h1.996c3.051 0 5.555-2.503 5.555-5.554C21.965 6.012 17.461 2 12 2z"></path>
+        </svg>
+      </button>
+    </div>
+
+    <!-- Floating Hover Tooltip -->
+    <div id="cell-tooltip"
+         class="pointer-events-none fixed z-50 px-2.5 py-1 rounded-md text-[11px] font-medium shadow-md opacity-0 transition-opacity duration-100 whitespace-nowrap"
+         style="background-color: #262626; color: #F3F4F6; border: 1px solid #383838;">
+    </div>
+
+    <!-- Settings / Customization Popover Modal -->
+    <div id="settings-popover"
+         class="hidden absolute inset-0 z-40 rounded-[16px] p-5 flex flex-col justify-between backdrop-blur-md transition-all duration-200"
+         style="background-color: rgba(25, 25, 25, 0.96);">
+
+      <!-- Top Bar of Settings -->
+      <div class="flex items-center justify-between pb-3 border-b border-white/10">
+        <span id="settings-heading" class="text-sm font-semibold">Customize Widget</span>
+        <button id="close-settings-btn"
+                class="p-1.5 rounded-lg opacity-70 hover:opacity-100 hover:bg-white/10 transition-colors"
+                aria-label="Close settings">
+          <svg xmlns="http://www.w3.org/2000/svg" class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <line x1="18" y1="6" x2="6" y2="18"></line>
+            <line x1="6" y1="6" x2="18" y2="18"></line>
+          </svg>
+        </button>
+      </div>
+
+      <!-- Scrollable Settings Content -->
+      <div class="flex-1 overflow-y-auto no-scrollbar py-3 space-y-4 text-xs">
+
+        <!-- 1. Square Color Picker -->
+        <div>
+          <div class="flex items-center justify-between mb-2">
+            <label id="lbl-square-color" class="font-medium opacity-80">Square Color</label>
+            <span id="hex-value-display" class="font-mono text-[11px] opacity-60 uppercase">#46885E</span>
+          </div>
+          <div class="flex items-center gap-2 flex-wrap">
+            <!-- Curated Presets -->
+            <button type="button" data-color="#46885E" class="color-preset w-6 h-6 rounded-full border-2 border-transparent transition-transform hover:scale-110" style="background-color: #46885E;" title="Emerald (Default)"></button>
+            <button type="button" data-color="#E06C53" class="color-preset w-6 h-6 rounded-full border-2 border-transparent transition-transform hover:scale-110" style="background-color: #E06C53;" title="Terracotta"></button>
+            <button type="button" data-color="#3B82F6" class="color-preset w-6 h-6 rounded-full border-2 border-transparent transition-transform hover:scale-110" style="background-color: #3B82F6;" title="Notion Blue"></button>
+            <button type="button" data-color="#9B6EF3" class="color-preset w-6 h-6 rounded-full border-2 border-transparent transition-transform hover:scale-110" style="background-color: #9B6EF3;" title="Lavender Purple"></button>
+            <button type="button" data-color="#EAB308" class="color-preset w-6 h-6 rounded-full border-2 border-transparent transition-transform hover:scale-110" style="background-color: #EAB308;" title="Amber Gold"></button>
+            <button type="button" data-color="#EC4899" class="color-preset w-6 h-6 rounded-full border-2 border-transparent transition-transform hover:scale-110" style="background-color: #EC4899;" title="Rose Pink"></button>
+            <button type="button" data-color="#14B8A6" class="color-preset w-6 h-6 rounded-full border-2 border-transparent transition-transform hover:scale-110" style="background-color: #14B8A6;" title="Teal"></button>
+
+            <!-- Custom Native Color Picker -->
+            <label class="relative w-6 h-6 rounded-full overflow-hidden border border-white/25 cursor-pointer flex items-center justify-center hover:scale-110 transition-transform" title="Pick any custom color">
+              <input type="color" id="custom-color-input" value="#46885E" class="w-8 h-8 cursor-pointer opacity-0 absolute inset-0" />
+              <span class="text-[11px] font-bold pointer-events-none">+</span>
+            </label>
+          </div>
+        </div>
+
+        <!-- 2. Manage Habits -->
+        <div>
+          <label id="lbl-manage-habits" class="block font-medium opacity-80 mb-2">Habits</label>
+          <div id="settings-habits-list" class="space-y-1.5 mb-2 max-h-24 overflow-y-auto no-scrollbar">
+            <!-- Habit items with rename/delete rendered via JS -->
+          </div>
+          <form id="add-habit-form" class="flex gap-1.5">
+            <input type="text" id="new-habit-input" maxlength="18" placeholder="New habit name..."
+                   class="flex-1 px-2.5 py-1.5 rounded-lg bg-white/10 border border-white/10 text-xs focus:outline-none focus:border-white/30" />
+            <button type="submit" id="add-habit-btn"
+                    class="px-3 py-1.5 rounded-lg font-medium text-white transition-opacity hover:opacity-90"
+                    style="background-color: #46885E;">
+              Add
+            </button>
+          </form>
+        </div>
+
+        <!-- 3. Theme, Weeks & Language -->
+        <div class="grid grid-cols-3 gap-2 pt-1">
+          <!-- Theme -->
+          <div>
+            <label id="lbl-theme" class="block font-medium opacity-70 mb-1 text-[11px]">Theme</label>
+            <select id="theme-select" class="w-full px-2 py-1.5 rounded-lg bg-white/10 border border-white/10 text-[11px] focus:outline-none">
+              <option value="notion-dark" class="bg-[#191919] text-white">Notion Dark</option>
+              <option value="pure-black" class="bg-[#0F0F0F] text-white">Pure Black</option>
+              <option value="notion-light" class="bg-white text-black">Notion Light</option>
+            </select>
+          </div>
+
+          <!-- Weeks Count -->
+          <div>
+            <label id="lbl-weeks" class="block font-medium opacity-70 mb-1 text-[11px]">Weeks</label>
+            <select id="weeks-select" class="w-full px-2 py-1.5 rounded-lg bg-white/10 border border-white/10 text-[11px] focus:outline-none">
+              <option value="12" class="bg-[#191919] text-white">12 wks</option>
+              <option value="14" class="bg-[#191919] text-white">14 wks</option>
+              <option value="16" class="bg-[#191919] text-white">16 wks</option>
+            </select>
+          </div>
+
+          <!-- Language -->
+          <div>
+            <label id="lbl-lang" class="block font-medium opacity-70 mb-1 text-[11px]">Language</label>
+            <select id="lang-select" class="w-full px-2 py-1.5 rounded-lg bg-white/10 border border-white/10 text-[11px] focus:outline-none">
+              <option value="en" class="bg-[#191919] text-white">English</option>
+              <option value="es" class="bg-[#191919] text-white">Español</option>
+            </select>
+          </div>
+        </div>
+      </div>
+
+      <!-- Bottom Actions -->
+      <div class="pt-2.5 border-t border-white/10 flex items-center justify-between text-[11px]">
+        <button id="demo-fill-btn" type="button" class="opacity-60 hover:opacity-100 underline transition-opacity">
+          Demo data
+        </button>
+        <div class="flex items-center gap-3">
+          <button id="clear-habit-btn" type="button" class="text-red-400/80 hover:text-red-400 transition-colors">
+            Reset habit
+          </button>
+          <button id="done-settings-btn" type="button"
+                  class="px-3 py-1 rounded-lg font-medium text-white shadow-sm"
+                  style="background-color: #46885E;">
+            Done
+          </button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Subtle Toast Notification (replaces alert/confirm) -->
+    <div id="toast-msg"
+         class="pointer-events-none absolute bottom-3 left-1/2 -translate-x-1/2 z-50 px-3 py-1.5 rounded-full text-[11px] font-medium shadow-lg opacity-0 transition-opacity duration-200"
+         style="background-color: #2A2A2A; color: #FFFFFF;">
+    </div>
+  </div>
+
+  <script>
+    /**
+     * Notion Habit Tracker Heatmap Widget
+     * Self-contained state, date calculations, dynamic color tinting, and localStorage persistence.
+     */
+    (function () {
+      const STORAGE_KEY = 'notion_habit_heatmap_v1';
+
+      // Theme configurations tailored to Notion's exact color tokens
+      const THEMES = {
+        'notion-dark': {
+          pageBg: '#191919',
+          cardBg: '#191919',
+          border: '#2A2A2A',
+          textPrimary: '#EBEBEB',
+          textMuted: '#787878',
+          cellInactive: '#2C2C2C',
+          popoverBg: 'rgba(25, 25, 25, 0.97)',
+          inputBg: 'rgba(255, 255, 255, 0.08)',
+          tooltipBg: '#262626',
+          tooltipText: '#F3F4F6',
+          tooltipBorder: '#3A3A3A'
+        },
+        'pure-black': {
+          pageBg: '#0F0F0F',
+          cardBg: '#0F0F0F',
+          border: '#222222',
+          textPrimary: '#F3F4F6',
+          textMuted: '#6B7280',
+          cellInactive: '#222222',
+          popoverBg: 'rgba(15, 15, 15, 0.97)',
+          inputBg: 'rgba(255, 255, 255, 0.08)',
+          tooltipBg: '#1F1F1F',
+          tooltipText: '#F9FAFB',
+          tooltipBorder: '#333333'
+        },
+        'notion-light': {
+          pageBg: '#FFFFFF',
+          cardBg: '#FFFFFF',
+          border: '#E5E7EB',
+          textPrimary: '#1F2937',
+          textMuted: '#6B7280',
+          cellInactive: '#EFEFEF',
+          popoverBg: 'rgba(255, 255, 255, 0.97)',
+          inputBg: 'rgba(0, 0, 0, 0.05)',
+          tooltipBg: '#1F2937',
+          tooltipText: '#FFFFFF',
+          tooltipBorder: '#374151'
+        }
+      };
+
+      // Localization dictionary (English default matching reference image, Spanish supported)
+      const I18N = {
+        en: {
+          title: 'Habits',
+          days: ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'],
+          months: ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'],
+          daysStat: 'days',
+          streakStat: 'current streak',
+          customize: 'Customize',
+          settingsHeading: 'Customize Widget',
+          squareColor: 'Square Color',
+          manageHabits: 'Habits',
+          newHabitPlaceholder: 'New habit name...',
+          add: 'Add',
+          theme: 'Theme',
+          weeks: 'Weeks',
+          language: 'Language',
+          demoData: 'Fill sample data',
+          resetHabit: 'Clear habit',
+          done: 'Done',
+          completed: 'Completed',
+          notCompleted: 'Not completed',
+          toastAdded: 'Habit added',
+          toastDeleted: 'Habit removed',
+          toastMinHabit: 'Keep at least 1 habit',
+          toastCleared: 'Habit history cleared',
+          toastDemo: 'Sample progress generated'
+        },
+        es: {
+          title: 'Hábitos',
+          days: ['Lun', 'Mar', 'Mié', 'Jue', 'Vie', 'Sáb', 'Dom'],
+          months: ['Ene', 'Feb', 'Mar', 'Abr', 'May', 'Jun', 'Jul', 'Ago', 'Sep', 'Oct', 'Nov', 'Dic'],
+          daysStat: 'días',
+          streakStat: 'racha actual',
+          customize: 'Personalizar',
+          settingsHeading: 'Personalizar Widget',
+          squareColor: 'Color de cuadrados',
+          manageHabits: 'Hábitos',
+          newHabitPlaceholder: 'Nuevo hábito...',
+          add: 'Añadir',
+          theme: 'Tema',
+          weeks: 'Semanas',
+          language: 'Idioma',
+          demoData: 'Datos de ejemplo',
+          resetHabit: 'Limpiar hábito',
+          done: 'Listo',
+          completed: 'Completado',
+          notCompleted: 'Sin completar',
+          toastAdded: 'Hábito añadido',
+          toastDeleted: 'Hábito eliminado',
+          toastMinHabit: 'Debes tener al menos 1 hábito',
+          toastCleared: 'Historial borrado',
+          toastDemo: 'Datos de ejemplo generados'
+        }
+      };
+
+      // Utility: Convert Hex to RGBA string
+      function hexToRgba(hex, alpha) {
+        let clean = hex.replace('#', '');
+        if (clean.length === 3) {
+          clean = clean.split('').map(c => c + c).join('');
+        }
+        const num = parseInt(clean, 16);
+        const r = (num >> 16) & 255;
+        const g = (num >> 8) & 255;
+        const b = num & 255;
+        return `rgba(${r}, ${g}, ${b}, ${alpha})`;
+      }
+
+      // Utility: Format Date as YYYY-MM-DD in local timezone
+      function toDateKey(date) {
+        const y = date.getFullYear();
+        const m = String(date.getMonth() + 1).padStart(2, '0');
+        const d = String(date.getDate()).padStart(2, '0');
+        return `${y}-${m}-${d}`;
+      }
+
+      // Utility: Generate realistic initial sample pattern matching the aesthetic of the reference image
+      function generateInitialSampleDates() {
+        const map = {};
+        const today = new Date();
+        today.setHours(0, 0, 0, 0);
+
+        // Create a realistic streak + organic history over the past 100 days
+        for (let i = 0; i < 105; i++) {
+          const d = new Date(today);
+          d.setDate(today.getDate() - i);
+          const key = toDateKey(d);
+          // Recent 14 days mostly active, earlier days ~65% active
+          if (i < 14) {
+            map[key] = true;
+          } else {
+            // Deterministic pseudo-random pattern
+            const seed = (d.getDate() * 7 + d.getMonth() * 13 + i) % 10;
+            if (seed < 6) {
+              map[key] = true;
+            }
+          }
+        }
+        return map;
+      }
+
+      // Default Initial State
+      const defaultState = {
+        activeHabitId: 'workout',
+        color: '#46885E', // Exact emerald green from reference image
+        theme: 'notion-dark',
+        weeks: 14, // 14 columns = ~3 months (Oct, Nov, Dec) just like reference image
+        lang: 'en',
+        habits: [
+          { id: 'workout', name: 'Workout', dates: generateInitialSampleDates() },
+          { id: 'read', name: 'Read', dates: {} },
+          { id: 'meditate', name: 'Meditate', dates: {} }
+        ]
+      };
+
+      // Load or initialize state
+      let state = loadState();
+      let confirmResetPending = false;
+      let toastTimeout = null;
+
+      function loadState() {
+        try {
+          const raw = localStorage.getItem(STORAGE_KEY);
+          if (!raw) return JSON.parse(JSON.stringify(defaultState));
+          const parsed = JSON.parse(raw);
+          if (!parsed.habits || !Array.isArray(parsed.habits) || parsed.habits.length === 0) {
+            return JSON.parse(JSON.stringify(defaultState));
+          }
+          return {
+            ...defaultState,
+            ...parsed
+          };
+        } catch (e) {
+          return JSON.parse(JSON.stringify(defaultState));
+        }
+      }
+
+      function saveState() {
+        try {
+          localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+        } catch (e) {
+          console.warn('Could not persist to localStorage:', e);
+        }
+      }
+
+      function getActiveHabit() {
+        let habit = state.habits.find(h => h.id === state.activeHabitId);
+        if (!habit) {
+          habit = state.habits[0];
+          state.activeHabitId = habit.id;
+        }
+        return habit;
+      }
+
+      // Show temporary toast message
+      function showToast(msg) {
+        const toast = document.getElementById('toast-msg');
+        toast.textContent = msg;
+        toast.style.opacity = '1';
+        clearTimeout(toastTimeout);
+        toastTimeout = setTimeout(() => {
+          toast.style.opacity = '0';
+        }, 2000);
+      }
+
+      // Calculate total completed days and current consecutive streak
+      function calculateStats(datesMap) {
+        const keys = Object.keys(datesMap).filter(k => datesMap[k]);
+        const totalDays = keys.length;
+
+        // Calculate current streak (counting backwards from today, or yesterday if today isn't marked yet)
+        const today = new Date();
+        today.setHours(0, 0, 0, 0);
+
+        let streak = 0;
+        let checkDate = new Date(today);
+        const todayKey = toDateKey(checkDate);
+
+        if (!datesMap[todayKey]) {
+          // If today is not checked yet, check if yesterday was checked so streak stays alive
+          checkDate.setDate(checkDate.getDate() - 1);
+        }
+
+        while (datesMap[toDateKey(checkDate)]) {
+          streak++;
+          checkDate.setDate(checkDate.getDate() - 1);
+        }
+
+        return { totalDays, streak };
+      }
+
+      // Build matrix of weeks (Monday -> Sunday) ending on the current week
+      function buildCalendarWeeks(numWeeks) {
+        const today = new Date();
+        today.setHours(0, 0, 0, 0);
+
+        // JS getDay(): 0 = Sun, 1 = Mon ... 6 = Sat -> Convert to Monday = 0 ... Sunday = 6
+        const dayOfWeekMon0 = (today.getDay() + 6) % 7;
+
+        // Start of current week (Monday)
+        const currentWeekMonday = new Date(today);
+        currentWeekMonday.setDate(today.getDate() - dayOfWeekMon0);
+
+        // First Monday to display
+        const startMonday = new Date(currentWeekMonday);
+        startMonday.setDate(currentWeekMonday.getDate() - (numWeeks - 1) * 7);
+
+        const weeks = [];
+        for (let w = 0; w < numWeeks; w++) {
+          const days = [];
+          for (let d = 0; d < 7; d++) {
+            const cellDate = new Date(startMonday);
+            cellDate.setDate(startMonday.getDate() + w * 7 + d);
+            days.push({
+              date: cellDate,
+              key: toDateKey(cellDate),
+              isFuture: cellDate > today
+            });
+          }
+          weeks.push(days);
+        }
+        return weeks;
+      }
+
+      // Apply Theme Colors & Localization
+      function applyThemeAndLocale() {
+        const t = THEMES[state.theme] || THEMES['notion-dark'];
+        const dict = I18N[state.lang] || I18N.en;
+        const isLight = state.theme === 'notion-light';
+
+        document.body.style.backgroundColor = t.pageBg;
+        document.body.style.color = t.textPrimary;
+
+        const card = document.getElementById('widget-card');
+        card.style.backgroundColor = t.cardBg;
+        card.style.borderColor = t.border;
+        card.style.color = t.textPrimary;
+
+        // Header & Footer Labels
+        document.getElementById('widget-title').textContent = dict.title;
+        document.getElementById('label-days').textContent = dict.daysStat;
+        document.getElementById('label-streak').textContent = dict.streakStat;
+        document.getElementById('label-customize').textContent = dict.customize;
+
+        // Day labels (Mon, Wed, Fri)
+        const daySpans = document.querySelectorAll('#day-labels span[data-day]');
+        daySpans.forEach(span => {
+          const idx = parseInt(span.getAttribute('data-day'), 10);
+          span.textContent = dict.days[idx];
+          span.style.color = t.textMuted;
+        });
+
+        // Month labels color
+        document.getElementById('month-labels').style.color = t.textMuted;
+
+        // Quick color dot
+        const dot = document.getElementById('quick-color-dot');
+        dot.style.backgroundColor = state.color;
+        dot.style.borderColor = isLight ? 'rgba(0,0,0,0.15)' : 'rgba(255,255,255,0.22)';
+
+        // Tooltip colors
+        const tooltip = document.getElementById('cell-tooltip');
+        tooltip.style.backgroundColor = t.tooltipBg;
+        tooltip.style.color = t.tooltipText;
+        tooltip.style.borderColor = t.tooltipBorder;
+
+        // Popover theme adaptation
+        const popover = document.getElementById('settings-popover');
+        popover.style.backgroundColor = t.popoverBg;
+        popover.style.color = t.textPrimary;
+
+        document.getElementById('settings-heading').textContent = dict.settingsHeading;
+        document.getElementById('lbl-square-color').textContent = dict.squareColor;
+        document.getElementById('lbl-manage-habits').textContent = dict.manageHabits;
+        document.getElementById('new-habit-input').placeholder = dict.newHabitPlaceholder;
+        document.getElementById('add-habit-btn').textContent = dict.add;
+        document.getElementById('add-habit-btn').style.backgroundColor = state.color;
+        document.getElementById('done-settings-btn').style.backgroundColor = state.color;
+        document.getElementById('done-settings-btn').textContent = dict.done;
+        document.getElementById('lbl-theme').textContent = dict.theme;
+        document.getElementById('lbl-weeks').textContent = dict.weeks;
+        document.getElementById('lbl-lang').textContent = dict.language;
+        document.getElementById('demo-fill-btn').textContent = dict.demoData;
+        document.getElementById('clear-habit-btn').textContent = dict.resetHabit;
+
+        // Update inputs border/bg in light mode vs dark mode
+        const inputs = popover.querySelectorAll('input[type="text"], select');
+        inputs.forEach(el => {
+          el.style.backgroundColor = t.inputBg;
+          el.style.borderColor = isLight ? 'rgba(0,0,0,0.12)' : 'rgba(255,255,255,0.12)';
+          el.style.color = t.textPrimary;
+        });
+      }
+
+      // Render Habit Tabs in Header
+      function renderTabs() {
+        const container = document.getElementById('habit-tabs');
+        const t = THEMES[state.theme] || THEMES['notion-dark'];
+        container.innerHTML = '';
+
+        state.habits.forEach(habit => {
+          const isActive = habit.id === state.activeHabitId;
+          const btn = document.createElement('button');
+          btn.type = 'button';
+          btn.textContent = habit.name;
+          btn.className = 'px-2.5 py-1 rounded-[7px] text-[13px] sm:text-[14px] font-medium transition-all duration-150 whitespace-nowrap focus:outline-none';
+
+          if (isActive) {
+            btn.style.backgroundColor = hexToRgba(state.color, 0.16);
+            btn.style.color = state.color;
+          } else {
+            btn.style.backgroundColor = 'transparent';
+            btn.style.color = t.textMuted;
+            btn.onmouseenter = () => { btn.style.color = t.textPrimary; };
+            btn.onmouseleave = () => { btn.style.color = t.textMuted; };
+          }
+
+          btn.addEventListener('click', () => {
+            state.activeHabitId = habit.id;
+            saveState();
+            renderAll();
+          });
+
+          container.appendChild(btn);
+        });
+      }
+
+      // Render Heatmap Grid & Month Headers
+      function renderGrid() {
+        const gridEl = document.getElementById('heatmap-grid');
+        const monthEl = document.getElementById('month-labels');
+        const t = THEMES[state.theme] || THEMES['notion-dark'];
+        const dict = I18N[state.lang] || I18N.en;
+        const activeHabit = getActiveHabit();
+
+        const weeks = buildCalendarWeeks(state.weeks);
+        gridEl.innerHTML = '';
+        monthEl.innerHTML = '';
+
+        // Track month label placements so they sit cleanly above the first week of each month
+        let lastMonth = -1;
+        const monthMarkers = [];
+
+        weeks.forEach((weekDays, colIdx) => {
+          // Check the month of the Thursday (middle of the week) or first day of week
+          const repDay = weekDays[0].date;
+          const m = repDay.getMonth();
+          if (m !== lastMonth) {
+            // Avoid cramming if month changes right at column 0 and column 1
+            if (monthMarkers.length === 0 || colIdx - monthMarkers[monthMarkers.length - 1].colIdx >= 2) {
+              monthMarkers.push({ colIdx, label: dict.months[m] });
+            } else if (colIdx === 1) {
+              // Replace col 0 label with col 1 label if col 0 only had 1-2 days of previous month
+              monthMarkers[0] = { colIdx, label: dict.months[m] };
+            }
+            lastMonth = m;
+          }
+
+          // Create week column
+          const colDiv = document.createElement('div');
+          colDiv.className = 'flex flex-col gap-[4px]';
+
+          weekDays.forEach(dayObj => {
+            const isChecked = !!activeHabit.dates[dayObj.key];
+            const cell = document.createElement('button');
+            cell.type = 'button';
+            cell.setAttribute('aria-label', `${dayObj.key}: ${isChecked ? dict.completed : dict.notCompleted}`);
+
+            // Size adapts slightly if 16 weeks vs 12-14 weeks so it fits without horizontal scroll
+            const sizeClass = state.weeks >= 16 ? 'w-[13px] h-[13px]' : 'w-[15px] h-[15px]';
+            cell.className = `heat-cell ${sizeClass} rounded-[4px] focus:outline-none`;
+
+            if (isChecked) {
+              cell.style.backgroundColor = state.color;
+            } else {
+              cell.style.backgroundColor = t.cellInactive;
+              if (dayObj.isFuture) {
+                cell.style.opacity = '0.45';
+              }
+            }
+
+            // Toggle completion on click/tap
+            cell.addEventListener('click', () => {
+              if (activeHabit.dates[dayObj.key]) {
+                delete activeHabit.dates[dayObj.key];
+              } else {
+                activeHabit.dates[dayObj.key] = true;
+              }
+              saveState();
+              renderGrid();
+              renderStats();
+            });
+
+            // Tooltip events
+            cell.addEventListener('mouseenter', (e) => {
+              showTooltip(e, dayObj.date, !!activeHabit.dates[dayObj.key]);
+            });
+            cell.addEventListener('mousemove', moveTooltip);
+            cell.addEventListener('mouseleave', hideTooltip);
+
+            colDiv.appendChild(cell);
+          });
+
+          gridEl.appendChild(colDiv);
+        });
+
+        // Position month labels accurately across percentage width
+        monthMarkers.forEach(marker => {
+          const span = document.createElement('span');
+          span.textContent = marker.label;
+          span.className = 'absolute top-0 leading-none';
+          const leftPct = (marker.colIdx / weeks.length) * 100;
+          span.style.left = `${leftPct}%`;
+          monthEl.appendChild(span);
+        });
+      }
+
+      // Tooltip helpers
+      function showTooltip(e, dateObj, isChecked) {
+        const tooltip = document.getElementById('cell-tooltip');
+        const dict = I18N[state.lang] || I18N.en;
+        const dayName = dict.days[(dateObj.getDay() + 6) % 7];
+        const monthName = dict.months[dateObj.getMonth()];
+        const dayNum = dateObj.getDate();
+
+        tooltip.textContent = `${dayName}, ${monthName} ${dayNum} · ${isChecked ? '✓' : '—'}`;
+        tooltip.style.opacity = '1';
+        moveTooltip(e);
+      }
+
+      function moveTooltip(e) {
+        const tooltip = document.getElementById('cell-tooltip');
+        const x = Math.min(window.innerWidth - tooltip.offsetWidth - 10, Math.max(10, e.clientX - tooltip.offsetWidth / 2));
+        const y = Math.max(10, e.clientY - 34);
+        tooltip.style.left = `${x}px`;
+        tooltip.style.top = `${y}px`;
+      }
+
+      function hideTooltip() {
+        document.getElementById('cell-tooltip').style.opacity = '0';
+      }
+
+      // Render Footer Stats
+      function renderStats() {
+        const activeHabit = getActiveHabit();
+        const { totalDays, streak } = calculateStats(activeHabit.dates);
+        document.getElementById('stat-total').textContent = totalDays;
+        document.getElementById('stat-streak').textContent = streak;
+      }
+
+      // Render Settings Modal Habit Management List
+      function renderSettingsHabitsList() {
+        const listEl = document.getElementById('settings-habits-list');
+        const isLight = state.theme === 'notion-light';
+        listEl.innerHTML = '';
+
+        state.habits.forEach(habit => {
+          const row = document.createElement('div');
+          row.className = 'flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-lg';
+          row.style.backgroundColor = isLight ? 'rgba(0,0,0,0.04)' : 'rgba(255,255,255,0.06)';
+
+          const nameInput = document.createElement('input');
+          nameInput.type = 'text';
+          nameInput.value = habit.name;
+          nameInput.maxLength = 18;
+          nameInput.className = 'bg-transparent text-xs font-medium focus:outline-none flex-1 min-w-0';
+          nameInput.addEventListener('change', (e) => {
+            const val = e.target.value.trim();
+            if (val) {
+              habit.name = val;
+              saveState();
+              renderTabs();
+            } else {
+              e.target.value = habit.name;
+            }
+          });
+
+          const delBtn = document.createElement('button');
+          delBtn.type = 'button';
+          delBtn.className = 'opacity-50 hover:opacity-100 hover:text-red-400 transition-opacity px-1';
+          delBtn.title = 'Delete habit';
+          delBtn.innerHTML = '&times;';
+          delBtn.addEventListener('click', () => {
+            const dict = I18N[state.lang] || I18N.en;
+            if (state.habits.length <= 1) {
+              showToast(dict.toastMinHabit);
+              return;
+            }
+            state.habits = state.habits.filter(h => h.id !== habit.id);
+            if (state.activeHabitId === habit.id) {
+              state.activeHabitId = state.habits[0].id;
+            }
+            saveState();
+            renderSettingsHabitsList();
+            renderAll();
+            showToast(dict.toastDeleted);
+          });
+
+          row.appendChild(nameInput);
+          row.appendChild(delBtn);
+          listEl.appendChild(row);
+        });
+      }
+
+      // Sync Settings Controls with State
+      function syncSettingsControls() {
+        document.getElementById('custom-color-input').value = state.color;
+        document.getElementById('hex-value-display').textContent = state.color.toUpperCase();
+        document.getElementById('theme-select').value = state.theme;
+        document.getElementById('weeks-select').value = String(state.weeks);
+        document.getElementById('lang-select').value = state.lang;
+
+        // Highlight active preset swatch
+        document.querySelectorAll('.color-preset').forEach(btn => {
+          const c = btn.getAttribute('data-color').toUpperCase();
+          if (c === state.color.toUpperCase()) {
+            btn.style.borderColor = state.theme === 'notion-light' ? '#111827' : '#FFFFFF';
+            btn.style.transform = 'scale(1.15)';
+          } else {
+            btn.style.borderColor = 'transparent';
+            btn.style.transform = 'scale(1)';
+          }
+        });
+
+        renderSettingsHabitsList();
+      }
+
+      // Master Render
+      function renderAll() {
+        applyThemeAndLocale();
+        renderTabs();
+        renderGrid();
+        renderStats();
+      }
+
+      // Event Listeners Setup
+      function initEvents() {
+        const popover = document.getElementById('settings-popover');
+
+        function openSettings() {
+          confirmResetPending = false;
+          syncSettingsControls();
+          popover.classList.remove('hidden');
+        }
+
+        function closeSettings() {
+          popover.classList.add('hidden');
+        }
+
+        document.getElementById('customize-trigger').addEventListener('click', openSettings);
+        document.getElementById('quick-color-btn').addEventListener('click', openSettings);
+        document.getElementById('close-settings-btn').addEventListener('click', closeSettings);
+        document.getElementById('done-settings-btn').addEventListener('click', closeSettings);
+
+        // Color Presets
+        document.querySelectorAll('.color-preset').forEach(btn => {
+          btn.addEventListener('click', () => {
+            state.color = btn.getAttribute('data-color');
+            saveState();
+            syncSettingsControls();
+            renderAll();
+          });
+        });
+
+        // Custom Color Input
+        document.getElementById('custom-color-input').addEventListener('input', (e) => {
+          state.color = e.target.value;
+          saveState();
+          syncSettingsControls();
+          renderAll();
+        });
+
+        // Add New Habit
+        document.getElementById('add-habit-form').addEventListener('submit', (e) => {
+          e.preventDefault();
+          const input = document.getElementById('new-habit-input');
+          const name = input.value.trim();
+          if (!name) return;
+
+          const newId = 'habit_' + Date.now();
+          state.habits.push({
+            id: newId,
+            name,
+            dates: {}
+          });
+          state.activeHabitId = newId;
+          input.value = '';
+          saveState();
+          renderSettingsHabitsList();
+          renderAll();
+
+          const dict = I18N[state.lang] || I18N.en;
+          showToast(dict.toastAdded);
+        });
+
+        // Theme Select
+        document.getElementById('theme-select').addEventListener('change', (e) => {
+          state.theme = e.target.value;
+          saveState();
+          syncSettingsControls();
+          renderAll();
+        });
+
+        // Weeks Select
+        document.getElementById('weeks-select').addEventListener('change', (e) => {
+          state.weeks = parseInt(e.target.value, 10) || 14;
+          saveState();
+          renderAll();
+        });
+
+        // Language Select
+        document.getElementById('lang-select').addEventListener('change', (e) => {
+          state.lang = e.target.value;
+          saveState();
+          syncSettingsControls();
+          renderAll();
+        });
+
+        // Demo Data Fill
+        document.getElementById('demo-fill-btn').addEventListener('click', () => {
+          const activeHabit = getActiveHabit();
+          activeHabit.dates = generateInitialSampleDates();
+          saveState();
+          renderAll();
+          const dict = I18N[state.lang] || I18N.en;
+          showToast(dict.toastDemo);
+        });
+
+        // Clear Current Habit (2-step inline confirmation without confirm())
+        const clearBtn = document.getElementById('clear-habit-btn');
+        clearBtn.addEventListener('click', () => {
+          const dict = I18N[state.lang] || I18N.en;
+          if (!confirmResetPending) {
+            confirmResetPending = true;
+            clearBtn.textContent = state.lang === 'es' ? '¿Confirmar borrar?' : 'Click again to clear';
+            setTimeout(() => {
+              confirmResetPending = false;
+              clearBtn.textContent = dict.resetHabit;
+            }, 3000);
+            return;
+          }
+
+          confirmResetPending = false;
+          clearBtn.textContent = dict.resetHabit;
+          const activeHabit = getActiveHabit();
+          activeHabit.dates = {};
+          saveState();
+          renderAll();
+          showToast(dict.toastCleared);
+        });
+      }
+
+      // Initialize
+      initEvents();
+      renderAll();
+    })();
+  </script>
+</body>
+</html>
